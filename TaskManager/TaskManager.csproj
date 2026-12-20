@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -12,12 +12,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.1.6" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="System.ServiceProcess.ServiceController">
-      <HintPath>C:\Program Files\dotnet\sdk\10.0.100\runtimes\win\lib\net10.0\System.ServiceProcess.ServiceController.dll</HintPath>
-    </Reference>
+    <InternalsVisibleTo Include="TaskManager.Tests" />
   </ItemGroup>
 
 </Project>

@@ -19,7 +19,8 @@ internal sealed class WindowsProcessMetadataProvider : IProcessMetadataProvider
 {
     public string TryGetCommandLine(int processId)
     {
-        return NativeProcessMethods.TryGetProcessCommandLine(processId) ?? "Unavailable";
+        return NativeProcessMethods.TryGetProcessCommandLine(processId)
+            ?? (Form1.IsElevated ? "Unavailable (protected process)" : "Unavailable (access denied; run as administrator)");
     }
 }
 

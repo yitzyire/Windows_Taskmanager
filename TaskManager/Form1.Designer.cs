@@ -1,4 +1,4 @@
-﻿namespace TaskManager;
+namespace TaskManager;
 
 partial class Form1
 {
@@ -24,19 +24,6 @@ partial class Form1
     private Label processSearchLabel = null!;
     private TextBox processSearchTextBox = null!;
     private Label processStatusLabel = null!;
-    private Panel processDetailsPanel = null!;
-    private Panel processDetailsHeaderPanel = null!;
-    private Label processDetailsHeaderLabel = null!;
-    private Panel processDetailsHeaderDivider = null!;
-    private TableLayoutPanel detailsTableLayoutPanel = null!;
-    private Label detailsNameValueLabel = null!;
-    private Label detailsPidValueLabel = null!;
-    private Label detailsParentValueLabel = null!;
-    private Label detailsStatusValueLabel = null!;
-    private Label detailsMemoryValueLabel = null!;
-    private Label detailsPathValueLabel = null!;
-    private Label securityDetailsLabel = null!;
-    private RichTextBox securityDetailsTextBox = null!;
     private DataGridView startupGrid = null!;
     private Panel startupToolbarPanel = null!;
     private Button refreshStartupButton = null!;
@@ -97,13 +84,6 @@ partial class Form1
         processSearchLabel = new Label();
         processSearchTextBox = new TextBox();
         processStatusLabel = new Label();
-        processDetailsPanel = new Panel();
-        processDetailsHeaderPanel = new Panel();
-        processDetailsHeaderLabel = new Label();
-        processDetailsHeaderDivider = new Panel();
-        detailsTableLayoutPanel = new TableLayoutPanel();
-        securityDetailsLabel = new Label();
-        securityDetailsTextBox = new RichTextBox();
         startupGrid = new DataGridView();
         startupToolbarPanel = new Panel();
         refreshStartupButton = new Button();
@@ -154,8 +134,6 @@ partial class Form1
         ((System.ComponentModel.ISupportInitialize)processGrid).BeginInit();
         ((System.ComponentModel.ISupportInitialize)processHistoryGrid).BeginInit();
         processHistoryToolbarPanel.SuspendLayout();
-        processDetailsPanel.SuspendLayout();
-        processDetailsHeaderPanel.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)startupGrid).BeginInit();
         startupToolbarPanel.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)tasksGrid).BeginInit();
@@ -309,7 +287,6 @@ partial class Form1
         processesSplitContainer.Location = new Point(8, 62);
         processesSplitContainer.SplitterWidth = 2;
         processesSplitContainer.Panel1.Controls.Add(processGrid);
-        processesSplitContainer.Panel2.Controls.Add(processDetailsPanel);
         processesSplitContainer.BackColor = Color.FromArgb(49, 49, 49);
         processGrid.AllowUserToAddRows = false;
         processGrid.AllowUserToDeleteRows = false;
@@ -462,61 +439,6 @@ partial class Form1
         processStatusLabel.Size = new Size(742, 24);
         processStatusLabel.Text = "Reading processes...";
         processStatusLabel.TextAlign = ContentAlignment.MiddleRight;
-        processDetailsPanel.BackColor = Color.FromArgb(30, 30, 30);
-        processDetailsPanel.Controls.Add(detailsTableLayoutPanel);
-        processDetailsPanel.Controls.Add(processDetailsHeaderPanel);
-        processDetailsPanel.Dock = DockStyle.Fill;
-        processDetailsPanel.Padding = new Padding(10, 0, 10, 10);
-        processDetailsHeaderPanel.BackColor = Color.FromArgb(30, 30, 30);
-        processDetailsHeaderPanel.Controls.Add(processDetailsHeaderLabel);
-        processDetailsHeaderPanel.Controls.Add(processDetailsHeaderDivider);
-        processDetailsHeaderPanel.Dock = DockStyle.Top;
-        processDetailsHeaderPanel.Height = 42;
-        processDetailsHeaderLabel.BackColor = Color.FromArgb(30, 30, 30);
-        processDetailsHeaderLabel.Dock = DockStyle.Fill;
-        processDetailsHeaderLabel.Font = new Font("Segoe UI Semibold", 10F, FontStyle.Bold);
-        processDetailsHeaderLabel.ForeColor = Color.FromArgb(228, 228, 228);
-        processDetailsHeaderLabel.Text = "Selected Process";
-        processDetailsHeaderLabel.TextAlign = ContentAlignment.MiddleLeft;
-        processDetailsHeaderDivider.BackColor = Color.FromArgb(49, 49, 49);
-        processDetailsHeaderDivider.Dock = DockStyle.Bottom;
-        processDetailsHeaderDivider.Height = 1;
-        detailsTableLayoutPanel.ColumnCount = 1;
-        detailsTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        detailsTableLayoutPanel.Dock = DockStyle.Fill;
-        detailsTableLayoutPanel.BackColor = Color.FromArgb(30, 30, 30);
-        detailsTableLayoutPanel.RowCount = 8;
-        detailsTableLayoutPanel.Padding = new Padding(0, 8, 0, 0);
-        detailsTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
-        detailsTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
-        detailsTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
-        detailsTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
-        detailsTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
-        detailsTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 64F));
-        detailsTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-        detailsTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        AddDetailRow(0, "Name", out detailsNameValueLabel);
-        AddDetailRow(1, "PID", out detailsPidValueLabel);
-        AddDetailRow(2, "Parent PID", out detailsParentValueLabel);
-        AddDetailRow(3, "Status", out detailsStatusValueLabel);
-        AddDetailRow(4, "Memory", out detailsMemoryValueLabel);
-        AddDetailRow(5, "Path", out detailsPathValueLabel);
-        securityDetailsLabel.Dock = DockStyle.Fill;
-        securityDetailsLabel.Font = new Font("Segoe UI Semibold", 9F, FontStyle.Bold);
-        securityDetailsLabel.ForeColor = Color.FromArgb(170, 170, 175);
-        securityDetailsLabel.Text = "Security";
-        securityDetailsLabel.TextAlign = ContentAlignment.MiddleLeft;
-        detailsTableLayoutPanel.Controls.Add(securityDetailsLabel, 0, 6);
-        securityDetailsTextBox.BackColor = Color.FromArgb(25, 25, 25);
-        securityDetailsTextBox.BorderStyle = BorderStyle.None;
-        securityDetailsTextBox.Dock = DockStyle.Fill;
-        securityDetailsTextBox.Font = new Font("Consolas", 9F);
-        securityDetailsTextBox.ForeColor = Color.FromArgb(226, 232, 240);
-        securityDetailsTextBox.Margin = new Padding(0);
-        securityDetailsTextBox.ReadOnly = true;
-        securityDetailsTextBox.ScrollBars = RichTextBoxScrollBars.Vertical;
-        securityDetailsTextBox.Text = "Select a process to inspect binary details.";
-        detailsTableLayoutPanel.Controls.Add(securityDetailsTextBox, 0, 7);
         startupGrid.AllowUserToAddRows = false;
         startupGrid.AllowUserToDeleteRows = false;
         startupGrid.AllowUserToResizeColumns = true;
@@ -697,10 +619,12 @@ partial class Form1
         callsGrid.BackgroundColor = Color.FromArgb(25, 25, 25);
         callsGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         callsGrid.Columns.Add("ConnectionBinary", "Process");
+        callsGrid.Columns.Add("ConnectionPid", "PID");
         callsGrid.Columns.Add("ConnectionDns", "DNS");
-        callsGrid.Columns.Add("ConnectionIp", "IP");
+        callsGrid.Columns.Add("ConnectionIp", "Address");
         callsGrid.Columns.Add("ConnectionUpload", "Upload");
         callsGrid.Columns.Add("ConnectionDownload", "Download");
+        callsGrid.Columns.Add("ConnectionTotal", "Total");
         callsGrid.Dock = DockStyle.Fill;
         callsGrid.EnableHeadersVisualStyles = false;
         callsGrid.DefaultCellStyle.BackColor = Color.FromArgb(25, 25, 25);
@@ -772,8 +696,6 @@ partial class Form1
         ((System.ComponentModel.ISupportInitialize)processGrid).EndInit();
         ((System.ComponentModel.ISupportInitialize)processHistoryGrid).EndInit();
         processHistoryToolbarPanel.ResumeLayout(false);
-        processDetailsHeaderPanel.ResumeLayout(false);
-        processDetailsPanel.ResumeLayout(false);
         ((System.ComponentModel.ISupportInitialize)startupGrid).EndInit();
         startupToolbarPanel.ResumeLayout(false);
         ((System.ComponentModel.ISupportInitialize)tasksGrid).EndInit();
@@ -789,42 +711,4 @@ partial class Form1
         ResumeLayout(false);
         PerformLayout();
     }
-
-    private void AddDetailRow(int rowIndex, string labelText, out Label valueLabel)
-    {
-        var rowPanel = new Panel
-        {
-            BackColor = Color.FromArgb(30, 30, 30),
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0, 0, 0, 8),
-            Padding = new Padding(10, 6, 10, 6)
-        };
-
-        var titleLabel = new Label
-        {
-            Dock = DockStyle.Top,
-            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(156, 156, 160),
-            Height = 16,
-            Text = labelText.ToUpperInvariant(),
-            Margin = new Padding(0),
-            TextAlign = ContentAlignment.MiddleLeft
-        };
-
-        valueLabel = new Label
-        {
-            Dock = DockStyle.Fill,
-            Font = rowIndex == 5 ? new Font("Consolas", 8.75F) : new Font("Segoe UI Semibold", 10F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(243, 243, 243),
-            Margin = new Padding(0),
-            Text = "-",
-            AutoEllipsis = true,
-            TextAlign = rowIndex == 5 ? ContentAlignment.TopLeft : ContentAlignment.MiddleLeft
-        };
-
-        rowPanel.Controls.Add(valueLabel);
-        rowPanel.Controls.Add(titleLabel);
-        detailsTableLayoutPanel.Controls.Add(rowPanel, 0, rowIndex);
-    }
 }
-

@@ -77,7 +77,106 @@ internal static class NativeProcessMethods
         return TryReadFromManagedProcess(processId);
     }
 
+    /// <summary>
+    /// Reads the image path and creation time with a single limited-access handle. This works for
+    /// most processes, including protected ones, and never falls back to slow module enumeration,
+    /// so it is safe to call for every process on each refresh.
+    /// </summary>
+    public static bool TryQueryProcessIdentity(int processId, out long creationTimeTicks, out string? imagePath)
+    {
+        creationTimeTicks = 0;
+        imagePath = null;
+        if (processId <= 0)
+        {
+            return false;
+        }
+
+        var handle = OpenProcess(QueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (GetProcessTimes(handle, out var creation, out _, out _, out _))
+            {
+                creationTimeTicks = creation;
+            }
+
+            var capacity = 1024;
+            var builder = new System.Text.StringBuilder(capacity);
+            if (QueryFullProcessImageName(handle, 0, builder, ref capacity))
+            {
+                imagePath = builder.ToString();
+            }
+
+            return true;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
     public static string? TryGetProcessCommandLine(int processId)
+    {
+        return TryGetProcessCommandLineViaQuery(processId) ?? TryGetProcessCommandLineViaPeb(processId);
+    }
+
+    /// <summary>
+    /// ProcessCommandLineInformation (Windows 8.1+) only needs PROCESS_QUERY_LIMITED_INFORMATION,
+    /// so it succeeds for far more processes than reading the PEB out of process memory.
+    /// </summary>
+    private static string? TryGetProcessCommandLineViaQuery(int processId)
+    {
+        const int processCommandLineInformation = 60;
+        var handle = OpenProcess(QueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            _ = NtQueryInformationProcess(handle, processCommandLineInformation, IntPtr.Zero, 0, out var requiredLength);
+            if (requiredLength <= 0 || requiredLength > 1024 * 1024)
+            {
+                return null;
+            }
+
+            var buffer = Marshal.AllocHGlobal(requiredLength);
+            try
+            {
+                if (NtQueryInformationProcess(handle, processCommandLineInformation, buffer, requiredLength, out _) != 0)
+                {
+                    return null;
+                }
+
+                var value = Marshal.PtrToStructure<UNICODE_STRING>(buffer);
+                if (value.Length == 0 || value.Buffer == IntPtr.Zero)
+                {
+                    return null;
+                }
+
+                return Marshal.PtrToStringUni(value.Buffer, value.Length / 2);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    private static string? TryGetProcessCommandLineViaPeb(int processId)
     {
         var handle = OpenProcess(QueryLimitedInformation | VirtualMemoryRead, false, processId);
         if (handle == IntPtr.Zero)
@@ -226,6 +325,17 @@ internal static class NativeProcessMethods
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessTimes(IntPtr hProcess, out long creationTime, out long exitTime, out long kernelTime, out long userTime);
+
+    [DllImport("ntdll.dll", EntryPoint = "NtQueryInformationProcess")]
+    private static extern int NtQueryInformationProcess(
+        IntPtr processHandle,
+        int processInformationClass,
+        IntPtr processInformation,
+        int processInformationLength,
+        out int returnLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetProcessIoCounters(IntPtr hProcess, out IO_COUNTERS ioCounters);
@@ -457,9 +567,13 @@ internal static class NativeProcessMethods
             : 1;
     }
 
-    private static int ConvertPort(uint port)
+    /// <summary>
+    /// The IP Helper tables store ports in network byte order in the low 16 bits of a DWORD;
+    /// the upper 16 bits are undefined and must be ignored.
+    /// </summary>
+    internal static int ConvertPort(uint port)
     {
-        return (ushort)IPAddress.NetworkToHostOrder((short)(port >> 16));
+        return (int)(((port & 0xFF) << 8) | ((port >> 8) & 0xFF));
     }
 
     private static string ConvertTcpState(uint state)

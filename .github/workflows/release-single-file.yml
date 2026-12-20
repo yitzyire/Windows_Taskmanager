@@ -38,6 +38,10 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Run tests
+        shell: pwsh
+        run: dotnet test TaskManager.Tests\TaskManager.Tests.csproj -c Release
+
       - name: Restore and publish single-file executable
         shell: pwsh
         run: |

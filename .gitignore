@@ -15,6 +15,16 @@ artifacts/
 *.userosscache
 *.rsuser
 
+# Other editors
+.idea/
+.vscode/
+
+# Test results and coverage
+TestResults/
+*.trx
+coverage*.xml
+*.coverage
+
 # Logs and temp files
 *.log
 *.tmp

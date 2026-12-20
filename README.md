@@ -25,29 +25,42 @@ It focuses on:
   - `Network`
   - `Status`
   - `Command line`
-- fuzzy search for process names and paths
-- right-click process actions:
-  - `End Task`
+- fuzzy search for process names and paths; also matches text inside command lines
+- long command lines are never cut off: the `Command line` column is as wide as its longest entry, so you can scroll right to the end
+- right-click process actions (with confirmation):
+  - `End Task` (`Del`)
+  - `End Process Tree` (`Shift+Del`)
   - `Open File Location`
-- selected-process detail panel with:
-  - name
-  - PID
-  - parent PID
-  - status
-  - memory
-  - path
-  - security information
-  - command line
-  - signer / certificate details when available
+- keyboard: `Ctrl+F` search, `F5` refresh
+- details panel on the right of `Processes`, `Process History`, `Startup` and `Task Scheduler`, with:
+  - an overview (PID, parent name, start time and age, CPU, memory, disk, network; or scope/type/trigger/last run for startup items and tasks)
+  - the full command line in a scrollable box, with a `Copy` button
+  - file details: path, description, company, product, version, size, modified date
+  - `Open location` button; right-click any value to copy it
+  - Authenticode verification via `WinVerifyTrust`, covering both embedded and catalog signatures (most in-box Windows binaries are catalog-signed); tampered files are flagged `INVALID`
+  - signer / issuer shown as readable names, plus the certificate thumbprint
   - SHA-256 hash
 - process state coloring:
-  - new processes shown in green
+  - new processes shown in green for 30 seconds
   - closed processes shown in red for a short period
   - root processes shown with a distinct color
+- `Process History` tab: every process seen this session as a tree, including short-lived ones (their command lines are captured as soon as they start)
 - `Startup` tab with common startup registry and folder locations
+- `Task Scheduler` tab with logon/startup scheduled tasks
+- for startup items and tasks, the app works out which file the command actually runs and checks its signature. It handles:
+  - quoted paths, and unquoted paths with spaces (the same way Windows does)
+  - `%environment%` variables, and names found on the system `PATH`
+  - `.lnk` shortcuts
+  - `rundll32` (it checks the DLL being loaded, not `rundll32.exe`)
 - `Services` tab with service status and start/stop actions
-- `Calls` tab for internal activity logging
-- dark UI styling and technical-looking layout
+- `Network` tab, modelled on Resource Monitor's Network Activity:
+  - one row per process + remote address, with `PID`, reverse-DNS name and address; hover a row to see its ports, connection state, and first/last seen times
+  - lists TCP connections plus traffic only the trace sees: UDP/QUIC (most video streaming), multicast and short-lived sockets
+  - `Upload` / `Download` are live rates; `Total` is the running amount sent + received since the row appeared (hover for the split). It keeps counting after a quiet spell, and never goes backwards
+  - rows keep a fixed order (process, then address) so the list doesn't jump; click a column header to sort by it, click again to reverse
+  - new connections are green for 30 seconds; closed ones turn red and stay listed for the session (the oldest closed rows are dropped after 3,000)
+  - the status line shows open/closed counts and compares traffic attributed to processes with what the network adapters actually moved, plus any trace events Windows dropped
+- modern dark theme: dark title bar, dark scrollbars, Segoe UI Variable / Cascadia Mono fonts, heat-shaded usage columns
 
 ## Platform Notes
 
@@ -63,6 +76,20 @@ Some metadata collection is abstracted behind provider classes, but process meta
   Main UI logic, refresh flow, process rendering, detail loading, and actions
 - `TaskManager/Form1.Designer.cs`
   WinForms layout and control initialization
+- `TaskManager/Form1.Inspectors.cs`
+  Details panels for each tab, file/signature loading and caching, column sizing
+- `TaskManager/Form1.Theme.cs`
+  Colour palette, fonts and runtime theming (including dark scrollbars)
+- `TaskManager/InspectorPanel.cs`
+  Reusable details panel (overview, command-line box, file and signature section)
+- `TaskManager/AuthenticodeVerifier.cs`
+  Embedded and catalog signature verification via `WinVerifyTrust`
+- `TaskManager/CommandLineParser.cs`
+  Works out which file a startup or task command actually runs
+- `TaskManager/NetworkUsageMonitor.cs`
+  Kernel ETW network trace: per-process and per-process + remote address byte counts and rates
+- `TaskManager/TreeFlattener.cs`
+  Cycle-safe parent/child tree flattening
 - `TaskManager/NativeProcessMethods.cs`
   Native Windows interop helpers for process and service metadata
 - `TaskManager/ProcessMetadataProvider.cs`
@@ -71,14 +98,24 @@ Some metadata collection is abstracted behind provider classes, but process meta
   Application entry point
 - `TaskManager/TaskManager.csproj`
   Project file
+- `TaskManager.Tests/`
+  xUnit tests
 
 ## Build
 
-From the repository root:
+From the repository root (the repo's `nuget.config` pins nuget.org as the package source):
 
 ```powershell
 dotnet build TaskManager\TaskManager.csproj -c Release
 ```
+
+## Test
+
+```powershell
+dotnet test TaskManager.Tests\TaskManager.Tests.csproj
+```
+
+The tests cover the parent/child tree builder (including PID-reuse cycles), parent validation, port decoding, CSV parsing, Authenticode verification, resolving startup/task commands to the file they run, value formatting and the native process queries. The release workflow runs them before publishing.
 
 ## Publish Single File
 
@@ -123,28 +160,40 @@ TaskManager\bin\Release\net10.0-windows\TaskManager.exe
 - the selected process is resolved immediately when needed
 - visible rows are also hydrated in the background so the `Command line` column fills in without requiring exact clicks on every row
 
+### Parent/Child Accuracy
+
+Windows records a parent PID at creation and never updates it, and PIDs are reused. A parent is only accepted when it was created before the child (the same rule Process Explorer uses), and the tree builder still breaks any remaining cycle instead of looping or hiding processes. A PID that is recycled for a new process gets a fresh row, and `End Task` refuses to act if the PID now belongs to a different process.
+
+### Network Accounting
+
+The kernel trace reports each TCP/UDP send and receive with its process and both endpoints. The side that isn't one of this machine's own addresses is taken as the remote end, and IPv4-mapped IPv6 addresses and IPv6 scope ids are normalised so one host maps to one row. Counters for addresses that go quiet are recycled after 10 minutes. Each Network row adds only the growth it hasn't counted yet; when a counter is recycled and starts again from zero, the new bytes are added on top. That way a row's `Total` stays correct across long pauses.
+
 ### Security Details
 
-When a process is inspected, the tool attempts to collect:
+When a process, history entry, startup item or task is selected, the tool collects:
 
-- binary path
-- file metadata
+- binary path (for startup items and tasks, the file the command actually runs)
+- file metadata (description, company, product, version)
 - SHA-256 hash
-- signature status
-- signer subject
-- signer issuer
+- signature status (embedded or catalog; `INVALID` if the file was tampered with)
+- signer and issuer
 - certificate thumbprint
-- parent PID
 - file size
 - last write time
+
+The file is checked off the UI thread. Results are cached per path and re-checked when the file's last write time changes. When a file can't be inspected, the panel says why: a kernel process, an exited process, a deleted file, access denied, or a COM-handler task.
 
 ## Known Limitations
 
 - `Disk` now shows per-process throughput derived from Windows I/O counters
 - `GPU` uses the Windows `GPU Engine` performance counters, so some systems or drivers may report little or no usable data
-- `Network` currently shows live per-process connection activity when byte-accurate per-process throughput is not available through the lightweight collection path used by this app
+- per-process network throughput (TCP and UDP, including QUIC/HTTP3) comes from a kernel ETW trace and therefore needs administrator rights; without them the `Network` column shows connection counts and the Network tab shows only open TCP connections, with `—` for traffic. Use `File > Restart as Administrator`
+- network totals start when TaskManager starts tracing, and reset when it restarts
+- the trace counts payload bytes, so figures run slightly below the adapter's, which also counts packet headers
+- rates are per refresh, so they move more than Resource Monitor's, which are smoothed over time
 - command line hydration is asynchronous, so it may populate progressively instead of appearing instantly for every row
-- some protected system processes may not expose full metadata
+- some protected system processes may not expose full metadata; the command line then shows the reason (for example "access denied; run as administrator")
+- scheduled tasks with a COM handler action have no command line or file to inspect
 - because the app uses WinForms, it is not cross-platform as a UI application
 
 ## Development Notes
@@ -153,7 +202,6 @@ When a process is inspected, the tool attempts to collect:
 
 ## Next Improvements
 
-- more accurate per-process network throughput via ETW or a similar deeper telemetry path
 - deeper process ancestry and child expansion controls
 - richer service details
 - export / snapshot support
