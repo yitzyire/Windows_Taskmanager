@@ -1,6 +1,6 @@
-# TaskManager
+# Windows_Taskmanager
 
-![TaskManager showing the Processes page with live CPU, memory, disk, network and GPU cards](docs/screenshot.png)
+![Windows_Taskmanager showing the Processes page with live CPU, memory, disk, network and GPU cards](docs/screenshot.png)
 
 **A modern, security-minded alternative to Windows Task Manager.** See every process as a tree, with its full
 command line, signature and network traffic. Catch short-lived processes in the session history, and switch
