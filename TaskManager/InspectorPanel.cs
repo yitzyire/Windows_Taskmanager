@@ -20,13 +20,17 @@ internal sealed class InspectorPanel : Panel
     private readonly Label emptyLabel;
     private readonly TableLayoutPanel content;
     private readonly ToolTip toolTip = new();
+    private readonly Button closeButton;
+
+    /// <summary>The user clicked the close button; the host hides the panel.</summary>
+    public event EventHandler? CloseRequested;
     private string? currentFilePath;
     private object? fileRequestToken;
 
     public InspectorPanel(string emptyMessage)
     {
         BackColor = Theme.Surface;
-        Padding = new Padding(18, 14, 10, 14);
+        Padding = new Padding(22, 20, 12, 16);
         AutoScroll = true;
 
         content = new TableLayoutPanel
@@ -44,7 +48,7 @@ internal sealed class InspectorPanel : Panel
         titleLabel = new Label
         {
             AutoSize = true,
-            Font = new Font(Theme.UiDisplayFontFamily, 13F, FontStyle.Bold),
+            Font = new Font(Theme.UiDisplayFontFamily, 14F, FontStyle.Bold),
             ForeColor = Theme.Text,
             Margin = new Padding(0, 0, 0, 2),
             UseMnemonic = false
@@ -80,9 +84,18 @@ internal sealed class InspectorPanel : Panel
         var commandLineBoxHost = new Panel
         {
             BackColor = Theme.SurfaceRaised,
-            Padding = new Padding(10, 8, 4, 8),
+            Padding = new Padding(12, 10, 4, 10),
             Dock = DockStyle.Top,
             Height = 128
+        };
+        commandLineBoxHost.Resize += (_, _) =>
+        {
+            if (commandLineBoxHost.Width > 0 && commandLineBoxHost.Height > 0)
+            {
+                using var path = Drawing.RoundedRect(new Rectangle(0, 0, commandLineBoxHost.Width, commandLineBoxHost.Height), 8);
+                commandLineBoxHost.Region?.Dispose();
+                commandLineBoxHost.Region = new Region(path);
+            }
         };
         commandLineBoxHost.Controls.Add(commandLineTextBox);
 
@@ -127,7 +140,31 @@ internal sealed class InspectorPanel : Panel
         }
         Controls.Add(content);
 
-        Resize += (_, _) => UpdateWidths();
+        closeButton = new Button
+        {
+            Text = Glyphs.Close,
+            Font = Glyphs.Font(8F),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Surface,
+            ForeColor = Theme.TextMuted,
+            Size = new Size(30, 30),
+            Cursor = Cursors.Hand,
+            TabStop = false,
+            Anchor = AnchorStyles.Top | AnchorStyles.Right
+        };
+        closeButton.FlatAppearance.BorderSize = 0;
+        closeButton.FlatAppearance.MouseOverBackColor = Theme.SurfaceRaised;
+        closeButton.FlatAppearance.MouseDownBackColor = Theme.SurfaceHover;
+        closeButton.Click += (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty);
+        toolTip.SetToolTip(closeButton, "Hide details");
+        Controls.Add(closeButton);
+        closeButton.BringToFront();
+
+        Resize += (_, _) =>
+        {
+            UpdateWidths();
+            closeButton.Location = new Point(ClientSize.Width - closeButton.Width - 10, 12);
+        };
         ShowEmpty();
     }
 
@@ -340,8 +377,8 @@ internal sealed class InspectorPanel : Panel
         {
             Text = text,
             Dock = DockStyle.Fill,
-            Font = Theme.UiSemibold(7.75F),
-            ForeColor = Theme.TextFaint,
+            Font = Theme.UiSemibold(8F),
+            ForeColor = Theme.TextMuted,
             TextAlign = ContentAlignment.MiddleLeft,
             UseMnemonic = false
         };

@@ -102,3 +102,67 @@ public class ProcessLogicTests
         Assert.Contains(Path.GetFileNameWithoutExtension(Environment.ProcessPath!), commandLine!, StringComparison.OrdinalIgnoreCase);
     }
 }
+
+public class ProcessHistorySortTests
+{
+    private static ProcessHistoryEntry Entry(string name, int pid, DateTime started, DateTime? closed) =>
+        new(pid, pid, null, null, name, name, $@"C:\{name}", name, started, closed, true, closed is null ? "Running" : "Closed");
+
+    [Fact]
+    public void SortsByNameIgnoringCase()
+    {
+        var now = DateTime.Now;
+        Assert.True(Form1.CompareHistoryEntries(Entry("alpha.exe", 1, now, null), Entry("Beta.exe", 2, now, null), "HistoryName") < 0);
+    }
+
+    [Fact]
+    public void RunningProcessesSortAfterClosedOnesByCloseTime()
+    {
+        var now = DateTime.Now;
+        var closed = Entry("a", 1, now, now);
+        var running = Entry("b", 2, now, null);
+        Assert.True(Form1.CompareHistoryEntries(closed, running, "HistoryClosed") < 0);
+    }
+
+    [Fact]
+    public void SortsPidNumerically()
+    {
+        var now = DateTime.Now;
+        Assert.True(Form1.CompareHistoryEntries(Entry("a", 9, now, null), Entry("a", 10, now, null), "HistoryPid") < 0);
+    }
+}
+
+public class ServiceHostMapTests
+{
+    [Fact]
+    public void DescribeShowsFirstNamesAndCount()
+    {
+        var services = new[] { new HostedService("BFE", "Base Filtering Engine"), new HostedService("mpssvc", "Firewall"), new HostedService("Dnscache", "DNS Client") };
+        Assert.Equal("BFE, mpssvc +1", ServiceHostMap.Describe(services));
+        Assert.Equal("BFE", ServiceHostMap.Describe(services.Take(1).ToList()));
+        Assert.Equal(string.Empty, ServiceHostMap.Describe([]));
+    }
+
+    [Fact]
+    public void ReadsRunningServicesFromThisMachine()
+    {
+        var map = new ServiceHostMap();
+        map.RefreshIfStale();
+        var rpc = System.Diagnostics.Process.GetProcessesByName("svchost")
+            .SelectMany(process => map.Get(process.Id))
+            .ToList();
+        Assert.Contains(rpc, service => service.Name.Equals("RpcSs", StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+public class SearchAndSortStabilityTests
+{
+    [Fact]
+    public void RateBucketsIgnoreSmallChangesButKeepBigOnes()
+    {
+        Assert.Equal(0, Form1.RateBucket(0));
+        Assert.True(Form1.RateBucket(1) > 0);
+        Assert.Equal(Form1.RateBucket(100_000), Form1.RateBucket(105_000));
+        Assert.True(Form1.RateBucket(1_000_000) > Form1.RateBucket(100_000));
+    }
+}

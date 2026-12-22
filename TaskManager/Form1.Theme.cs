@@ -7,21 +7,31 @@ namespace TaskManager;
 /// <summary>Single source of truth for colours and fonts.</summary>
 internal static class Theme
 {
-    public static readonly Color Background = Color.FromArgb(22, 24, 29);
-    public static readonly Color Surface = Color.FromArgb(28, 31, 38);
-    public static readonly Color SurfaceRaised = Color.FromArgb(37, 41, 50);
-    public static readonly Color SurfaceHover = Color.FromArgb(45, 50, 61);
-    public static readonly Color Border = Color.FromArgb(40, 44, 53);
+    // Layers, darkest to lightest: window chrome + navigation, the content layer, cards on it,
+    // controls inside cards, and hover.
+    public static readonly Color Window = Color.FromArgb(16, 17, 21);
+    public static readonly Color Background = Color.FromArgb(24, 26, 31);
+    public static readonly Color Surface = Color.FromArgb(31, 34, 40);
+    public static readonly Color SurfaceRaised = Color.FromArgb(39, 43, 51);
+    public static readonly Color SurfaceHover = Color.FromArgb(36, 40, 48);
+    public static readonly Color NavHover = Color.FromArgb(28, 30, 36);
+    public static readonly Color NavSelected = Color.FromArgb(34, 37, 45);
+    public static readonly Color Border = Color.FromArgb(44, 48, 57);
     public static readonly Color GridLine = Color.FromArgb(32, 35, 43);
-    public static readonly Color Text = Color.FromArgb(231, 233, 238);
-    public static readonly Color TextMuted = Color.FromArgb(142, 149, 163);
-    public static readonly Color TextFaint = Color.FromArgb(104, 110, 122);
-    public static readonly Color Accent = Color.FromArgb(91, 155, 255);
-    public static readonly Color Selection = Color.FromArgb(36, 54, 86);
-    public static readonly Color Good = Color.FromArgb(67, 208, 138);
-    public static readonly Color Bad = Color.FromArgb(242, 113, 107);
-    public static readonly Color Warn = Color.FromArgb(245, 185, 79);
-    public static readonly Color Heat = Color.FromArgb(245, 185, 79);
+    public static readonly Color Text = Color.FromArgb(236, 238, 243);
+    public static readonly Color TextSoft = Color.FromArgb(196, 201, 211);
+    public static readonly Color TextMuted = Color.FromArgb(140, 147, 161);
+    public static readonly Color TextFaint = Color.FromArgb(100, 106, 118);
+    public static readonly Color Accent = Color.FromArgb(96, 165, 250);
+    public static readonly Color AccentAlt = Color.FromArgb(139, 92, 246);
+    public static readonly Color Purple = Color.FromArgb(167, 139, 250);
+    public static readonly Color Pink = Color.FromArgb(244, 114, 182);
+    public static readonly Color Selection = Color.FromArgb(35, 52, 82);
+    public static readonly Color SelectionInactive = Color.FromArgb(38, 44, 56);
+    public static readonly Color Good = Color.FromArgb(52, 211, 153);
+    public static readonly Color Bad = Color.FromArgb(248, 113, 113);
+    public static readonly Color Warn = Color.FromArgb(251, 191, 36);
+    public static readonly Color Heat = Color.FromArgb(251, 191, 36);
 
     public static readonly string UiFontFamily = PickFont("Segoe UI Variable Text", "Segoe UI");
     public static readonly string UiDisplayFontFamily = PickFont("Segoe UI Variable Display", "Segoe UI");
@@ -43,7 +53,7 @@ internal static class Theme
             (int)(baseColor.B + ((tint.B - baseColor.B) * amount)));
     }
 
-    private static string PickFont(string preferred, string fallback)
+    internal static string PickFont(string preferred, string fallback)
     {
         using var installed = new InstalledFontCollection();
         return installed.Families.Any(family => family.Name.Equals(preferred, StringComparison.OrdinalIgnoreCase))
@@ -134,7 +144,7 @@ public partial class Form1
             }
         }
 
-        foreach (var (grid, columnName) in new[] { (processGrid, "CommandLineColumn"), (processHistoryGrid, "HistoryCommandLine"), (processHistoryGrid, "HistoryPath"), (startupGrid, "StartupCommand"), (tasksGrid, "TaskCommand") })
+        foreach (var (grid, columnName) in new[] { (processGrid, "CommandLineColumn"), (processGrid, "PathColumn"), (processHistoryGrid, "HistoryCommandLine"), (processHistoryGrid, "HistoryPath"), (startupGrid, "StartupCommand"), (tasksGrid, "TaskCommand") })
         {
             var column = grid.Columns[columnName];
             if (column is not null)
@@ -145,8 +155,8 @@ public partial class Form1
         }
 
         ApplyDarkScrollbars(this);
-        processesSplitContainer.BackColor = Theme.Border;
-        processesSplitContainer.SplitterWidth = 1;
+        processesSplitContainer.BackColor = Theme.Background;
+        processesSplitContainer.SplitterWidth = Drawing.Scale(this, 14);
     }
 
     private void StyleTabStrip()
@@ -206,8 +216,8 @@ public partial class Form1
             Padding = new Padding(12, 7, 12, 4),
             Cursor = Cursors.IBeam
         };
-        host.Resize += (_, _) => RoundCorners(host, 8);
-        RoundCorners(host, 8);
+        host.Resize += (_, _) => RoundCorners(host, 9);
+        RoundCorners(host, 9);
         host.Click += (_, _) => textBox.Focus();
 
         parent.Controls.Remove(textBox);
@@ -231,10 +241,12 @@ public partial class Form1
         button.FlatAppearance.MouseOverBackColor = Theme.Blend(background, Color.White, 0.08);
         button.FlatAppearance.MouseDownBackColor = Theme.Blend(background, Color.White, 0.14);
         button.Cursor = Cursors.Hand;
-        button.Top = 11;
-        button.Height = 30;
-        button.Resize += (_, _) => RoundCorners(button, 6);
-        RoundCorners(button, 6);
+        button.Top = 10;
+        button.Height = 32;
+        button.Padding = new Padding(10, 0, 10, 0);
+        button.Width = Math.Max(button.Width, TextRenderer.MeasureText(button.Text, button.Font).Width + 36);
+        button.Resize += (_, _) => RoundCorners(button, button.Height / 2);
+        RoundCorners(button, button.Height / 2);
     }
 
     private static void StyleGrid(DataGridView grid)
@@ -268,20 +280,11 @@ public partial class Form1
         cell.Padding = new Padding(8, 0, 8, 0);
         cell.WrapMode = DataGridViewTriState.False;
 
-        grid.AlternatingRowsDefaultCellStyle.BackColor = Theme.Blend(Theme.Background, Theme.Surface, 0.45);
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Theme.Background;
         grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = Theme.Selection;
+        cell.Padding = new Padding(10, 0, 10, 0);
+        header.Padding = new Padding(10, 0, 10, 0);
 
-        // Draw a thin rule under the header row instead of the default 3D border.
-        grid.Paint += (_, e) =>
-        {
-            if (!grid.ColumnHeadersVisible)
-            {
-                return;
-            }
-
-            using var pen = new Pen(Theme.Border);
-            e.Graphics.DrawLine(pen, 0, grid.ColumnHeadersHeight - 1, grid.Width, grid.ColumnHeadersHeight - 1);
-        };
     }
 
     /// <summary>Task Manager-style heat: busier cells get a warmer background.</summary>
@@ -372,7 +375,7 @@ public partial class Form1
         const int dwmwaTextColor = 36;
         try
         {
-            var caption = ColorTranslator.ToWin32(Theme.Background);
+            var caption = ColorTranslator.ToWin32(Theme.Window);
             var text = ColorTranslator.ToWin32(Theme.Text);
             _ = DwmSetWindowAttribute(Handle, dwmwaCaptionColor, ref caption, sizeof(int));
             _ = DwmSetWindowAttribute(Handle, dwmwaTextColor, ref text, sizeof(int));

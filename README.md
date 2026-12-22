@@ -12,6 +12,19 @@ It focuses on:
 
 ## Current Features
 
+- Windows 11-style look: a navigation side bar (it collapses to icons on narrow windows), a page header,
+  rounded cards, tall rows with hover and rounded selection, app icons in name columns, and coloured
+  status pills
+- live performance cards for CPU, memory, disk, network and GPU, each with a 60-second graph;
+  click one to sort the processes by that resource (Network opens the Network page when tracing)
+- `Hide details` / `Show details` button, and an `×` on the details panel, to give the list the full width
+- `Path` column on Processes and Process history, sized to show the whole path
+- right-click `Enable` / `Disable` on Startup apps and Scheduled tasks, with a `Status` column.
+  Startup items use the same reversible flag as Windows Task Manager
+  (`Explorer\StartupApproved\Run`, `Run32`, `StartupFolder`), so nothing is deleted; tasks use
+  `schtasks /change /enable|/disable`. All-users items and most `\Microsoft\Windows` tasks need administrator rights.
+  RunOnce, Winlogon and Terminal Server entries can't be switched off and show `Always on`
+- menu commands (refresh processes, startup or services, end task, restart as administrator) are under `More` at the bottom of the side bar
 - `Processes` tab with a Task Manager-style table
 - nested process display in the `Name` column
 - process columns for:
@@ -25,7 +38,8 @@ It focuses on:
   - `Network`
   - `Status`
   - `Command line`
-- fuzzy search for process names and paths; also matches text inside command lines
+- search matches text in process names, paths, command lines, PIDs and svchost service names; if nothing contains the typed text, it falls back to loose name matching (letters in order, e.g. `ffx` finds firefox.exe)
+- sorting by CPU, GPU, Disk or Network ignores small second-to-second changes, so rows only move when usage really changes; hold Ctrl to freeze the list completely
 - long command lines are never cut off: the `Command line` column is as wide as its longest entry, so you can scroll right to the end
 - right-click process actions (with confirmation):
   - `End Task` (`Del`)
@@ -45,6 +59,8 @@ It focuses on:
   - closed processes shown in red for a short period
   - root processes shown with a distinct color
 - `Process History` tab: every process seen this session as a tree, including short-lived ones (their command lines are captured as soon as they start)
+  - rows stay in the order they were first seen: new processes are added at the bottom (or under their parent), and the view keeps the same row at the top while new ones arrive
+  - click a column header to sort by it; click again to reverse, and a third time to go back to the order first seen
 - `Startup` tab with common startup registry and folder locations
 - `Task Scheduler` tab with logon/startup scheduled tasks
 - for startup items and tasks, the app works out which file the command actually runs and checks its signature. It handles:
@@ -80,6 +96,12 @@ Some metadata collection is abstracted behind provider classes, but process meta
   Details panels for each tab, file/signature loading and caching, column sizing
 - `TaskManager/Form1.Theme.cs`
   Colour palette, fonts and runtime theming (including dark scrollbars)
+- `TaskManager/Form1.Shell.cs`
+  Side bar, page header, performance cards and grid painting setup
+- `TaskManager/ModernControls.cs`
+  Custom-drawn controls: navigation bar, performance cards, grid painting, file icon cache
+- `TaskManager/StartupToggle.cs`
+  Enable / disable startup items and scheduled tasks, and the right-click menus
 - `TaskManager/InspectorPanel.cs`
   Reusable details panel (overview, command-line box, file and signature section)
 - `TaskManager/AuthenticodeVerifier.cs`

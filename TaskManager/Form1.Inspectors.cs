@@ -19,6 +19,13 @@ public partial class Form1
         inspectorSplits.Add(processesSplitContainer);
 
         AddInspector(processHistoryTabPage, processHistoryGrid, historyInspector);
+        foreach (var inspector in new[] { processInspector, historyInspector, startupInspector, tasksInspector })
+        {
+            // Inspectors float as rounded cards on the content layer.
+            inspector.Resize += (_, _) => RoundCorners(inspector, Drawing.Scale(this, 10));
+            inspector.CloseRequested += (_, _) => SetDetailsHidden(true);
+        }
+
         AddInspector(startupTabPage, startupGrid, startupInspector);
         AddInspector(tasksTabPage, tasksGrid, tasksInspector);
 
@@ -73,8 +80,8 @@ public partial class Form1
         {
             Dock = DockStyle.Fill,
             FixedPanel = FixedPanel.Panel2,
-            SplitterWidth = 1,
-            BackColor = Theme.Border
+            SplitterWidth = Drawing.Scale(this, 14),
+            BackColor = Theme.Background
         };
 
         page.Controls.Remove(grid);
@@ -122,6 +129,7 @@ public partial class Form1
 
     private void UpdateSelectedProcessDetails()
     {
+        UpdateDetailsVisibility();
         var state = GetSelectedProcessState();
         UpdateProcessContextMenuState();
         if (state is null)
@@ -138,6 +146,7 @@ public partial class Form1
                 : $"PID {state.ProcessId}  \u00B7  running");
         processInspector.SetOverview(
             ("Process", state.ProcessName),
+            ("Services", DescribeHostedServices(state.ProcessId)),
             ("PID", state.ProcessId.ToString()),
             ("Parent", DescribeParent(state.ParentProcessId)),
             ("Started", FormatStartTime(state.StartTimeTicks)),
@@ -194,6 +203,7 @@ public partial class Form1
 
     private void UpdateHistoryInspector()
     {
+        UpdateDetailsVisibility();
         if (processHistoryGrid.CurrentCell is null || !TryGetProcessHistoryRow(processHistoryGrid.CurrentCell.RowIndex, out var row))
         {
             historyInspector.ShowEmpty();
@@ -234,6 +244,7 @@ public partial class Form1
 
     private void UpdateStartupInspector()
     {
+        UpdateDetailsVisibility();
         if (startupGrid.CurrentRow?.Tag is not StartupEntry entry)
         {
             startupInspector.ShowEmpty();
@@ -261,6 +272,7 @@ public partial class Form1
 
     private void UpdateTasksInspector()
     {
+        UpdateDetailsVisibility();
         if (tasksGrid.CurrentRow?.Tag is not StartupEntry entry)
         {
             tasksInspector.ShowEmpty();
@@ -437,15 +449,40 @@ public partial class Form1
         }
     }
 
+    /// <summary>Sizes a column so its longest value is shown in full (paths), within sensible bounds.</summary>
+    private static void FitColumnWidth(DataGridView grid, string columnName, IEnumerable<string?> values)
+    {
+        var column = grid.Columns[columnName];
+        if (column is null)
+        {
+            return;
+        }
+
+        var longest = values.Where(value => value is not null).OrderByDescending(value => value!.Length).FirstOrDefault() ?? string.Empty;
+        var font = column.DefaultCellStyle.Font ?? grid.DefaultCellStyle.Font ?? grid.Font;
+        var needed = TextRenderer.MeasureText(longest, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + Drawing.Scale(grid, 32);
+        var target = Math.Clamp(needed, Drawing.Scale(grid, 160), Drawing.Scale(grid, 1100));
+        if (Math.Abs(column.Width - target) > 24)
+        {
+            column.Width = target;
+        }
+    }
+
     private void SizeStaticGridColumns(DataGridView grid, string commandColumnName)
     {
         grid.AutoResizeColumns(DataGridViewAutoSizeColumnsMode.AllCells);
         foreach (DataGridViewColumn column in grid.Columns)
         {
-            if (column.Name != commandColumnName)
+            if (column.Name == commandColumnName)
             {
-                column.Width = Math.Clamp(column.Width, 90, 380);
+                continue;
             }
+
+            // The first column is the name: it gets twice the room of the others so long
+            // names such as \Microsoft\Windows\... task paths are readable.
+            column.Width = column.Index == 0
+                ? Math.Clamp(column.Width + Drawing.Scale(grid, 40), Drawing.Scale(grid, 420), Drawing.Scale(grid, 760))
+                : Math.Clamp(column.Width, 90, 380);
         }
 
         FitColumnToContent(grid, commandColumnName, grid.Rows.Cast<DataGridViewRow>().Select(row => row.Cells[commandColumnName].Value as string));

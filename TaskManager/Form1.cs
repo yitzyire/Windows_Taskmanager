@@ -62,6 +62,11 @@ public partial class Form1 : Form
         processGrid.ColumnHeaderMouseClick += processGrid_ColumnHeaderMouseClick;
         processGrid.Scroll += processGrid_Scroll;
         processHistoryGrid.CellMouseClick += processHistoryGrid_CellMouseClick;
+        processHistoryGrid.ColumnHeaderMouseClick += processHistoryGrid_ColumnHeaderMouseClick;
+        foreach (DataGridViewColumn column in processHistoryGrid.Columns)
+        {
+            column.SortMode = DataGridViewColumnSortMode.Programmatic;
+        }
         processGrid.VirtualMode = true;
         processHistoryGrid.VirtualMode = true;
         processHistoryGrid.CellValueNeeded += processHistoryGrid_CellValueNeeded;
@@ -90,12 +95,44 @@ public partial class Form1 : Form
         Text = IsElevated ? "TaskManager (Administrator)" : "TaskManager";
         KeyPreview = true;
         KeyDown += Form1_KeyDown;
+        // Show the pause as soon as Ctrl goes down or up, not only at the next refresh tick.
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.ControlKey)
+            {
+                SetRefreshPaused(true);
+            }
+        };
+        KeyUp += (_, e) =>
+        {
+            if (e.KeyCode == Keys.ControlKey)
+            {
+                SetRefreshPaused(false);
+            }
+        };
+        Deactivate += (_, _) => SetRefreshPaused(false);
         SetupInspectors();
         ApplyModernTheme();
-        refreshTimer.Tick += async (_, _) => await RefreshProcessesAsync();
+        SetupModernGrids();
+        SetupStartupToggles();
+        BuildModernShell();
+        refreshTimer.Tick += async (_, _) =>
+        {
+            // Holding Ctrl freezes the lists so rows stay still while you read or click them.
+            if ((ModifierKeys & Keys.Control) == Keys.Control && ContainsFocus)
+            {
+                SetRefreshPaused(true);
+                return;
+            }
+
+            SetRefreshPaused(false);
+            await RefreshProcessesAsync();
+        };
         refreshTimer.Start();
         Shown += async (_, _) =>
         {
+            // Start with keyboard focus outside the lists: a grid that gets focus selects its first row.
+            ActiveControl = null;
             await BeginInitialLoadAsync();
         };
         UpdateTabButtons();
@@ -153,6 +190,9 @@ public partial class Form1 : Form
                 }
 
                 ApplyTitleBarColors();
+                const int windowCornerPreference = 33;
+                var round = 2;
+                _ = DwmSetWindowAttribute(Handle, windowCornerPreference, ref round, sizeof(int));
             }
             catch
             {
@@ -247,7 +287,11 @@ public partial class Form1 : Form
         try
         {
             var nowUtc = DateTime.UtcNow;
-            var currentSnapshot = await Task.Run(() => ProcessSnapshotReader.ReadProcesses(processRuntimeMetricsProvider));
+            var currentSnapshot = await Task.Run(() =>
+            {
+                serviceHostMap.RefreshIfStale();
+                return ProcessSnapshotReader.ReadProcesses(processRuntimeMetricsProvider);
+            });
             var livePids = currentSnapshot.Keys.ToHashSet();
 
             foreach (var snapshot in currentSnapshot.Values)
@@ -319,7 +363,8 @@ public partial class Form1 : Form
             {
                 processHistoryStatusLabel.Text = $"Process history: {processHistoryEntries.Count} total";
             }
-            processStatusLabel.Text = $"Processes: {currentSnapshot.Count} live, {processStates.Values.Count(state => state.IsExited)} recently closed";
+            processStatusLabel.Text = $"{currentSnapshot.Count} running  \u00B7  {processStates.Values.Count(state => state.IsExited)} recently closed";
+            UpdatePerformanceStrip(currentSnapshot);
         }
         catch (Exception ex)
         {
@@ -337,9 +382,17 @@ public partial class Form1 : Form
         var selectedPid = GetSelectedProcessId();
         var firstDisplayedRowIndex = GetFirstDisplayedProcessRowIndex();
         var filter = processSearchTextBox.Text.Trim();
+        // Exact text wins: loose (letters-in-order) name matching is only a fallback for when nothing
+        // contains the typed text, e.g. "ffx" finding firefox.exe.
         var visibleStates = processStates.Values
-            .Where(state => MatchesSearch(state, filter))
+            .Where(state => MatchesSearch(state, filter, allowFuzzy: false))
             .ToList();
+        if (visibleStates.Count == 0 && filter.Length > 0)
+        {
+            visibleStates = processStates.Values
+                .Where(state => MatchesSearch(state, filter, allowFuzzy: true))
+                .ToList();
+        }
 
         var treeRows = TreeFlattener.Flatten(
             visibleStates,
@@ -361,16 +414,17 @@ public partial class Form1 : Form
             }
 
             processGrid.RowCount = processRows.Count;
+            FitColumnWidth(processGrid, "PathColumn", processRows.Select(row => row.State.ExecutablePath));
             FitColumnToContent(processGrid, processCommandLineColumnName, processRows.Select(row => row.State.CommandLine));
             processGrid.Refresh();
             RestoreSelectedProcessRow(selectedPid);
             RestoreFirstDisplayedProcessRowIndex(firstDisplayedRowIndex);
             UpdateProcessContextMenuState();
 
-            if (!selectedPid.HasValue && processRows.Count > 0)
+            // Nothing is selected until the user picks a row; the grid would otherwise select the first one.
+            if (!selectedPid.HasValue)
             {
-                var firstLiveRow = Math.Max(0, processRows.FindIndex(row => !row.State.IsExited));
-                processGrid.CurrentCell = processGrid[0, firstLiveRow];
+                ClearGridSelection(processGrid);
             }
         }
         finally
@@ -438,17 +492,22 @@ public partial class Form1 : Form
         return Theme.Text;
     }
 
-    private static bool MatchesSearch(ProcessNodeState state, string filter)
+    private bool MatchesSearch(ProcessNodeState state, string filter, bool allowFuzzy)
     {
         if (string.IsNullOrWhiteSpace(filter))
         {
             return true;
         }
 
-        return IsFuzzyMatch(state.Name, filter)
-            || (!string.IsNullOrWhiteSpace(state.ExecutablePath) && IsFuzzyMatch(state.ExecutablePath, filter))
+        // Loose letter-by-letter matching only on the short name: on a long path almost any word
+        // finds its letters somewhere in order, which pulled unrelated processes into the results.
+        return (allowFuzzy ? IsFuzzyMatch(state.Name, filter) : state.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(state.ExecutablePath) && state.ExecutablePath.Contains(filter, StringComparison.OrdinalIgnoreCase))
             || (!string.IsNullOrWhiteSpace(state.CommandLine) && state.CommandLine.Contains(filter, StringComparison.OrdinalIgnoreCase))
-            || state.ProcessId.ToString().Contains(filter, StringComparison.OrdinalIgnoreCase);
+            || state.ProcessId.ToString().Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || serviceHostMap.Get(state.ProcessId).Any(service =>
+                service.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                || service.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase));
     }
 
     internal static bool IsFuzzyMatch(string text, string pattern)
@@ -560,18 +619,12 @@ public partial class Form1 : Form
             return;
         }
 
-        if (!IsExpansionGlyphHit(rowEntry, e.X))
+        if (!ModernGrid.IsChevronHit(processGrid, rowEntry.Depth, e.X))
         {
             return;
         }
 
         ToggleProcessExpansion(rowEntry.State.ProcessId);
-    }
-
-    private static bool IsExpansionGlyphHit(ProcessRowEntry rowEntry, int clickX)
-    {
-        var glyphStart = rowEntry.Depth * 22;
-        return clickX >= glyphStart && clickX <= glyphStart + 32;
     }
 
     private void ToggleProcessExpansion(int processId)
@@ -667,6 +720,7 @@ public partial class Form1 : Form
                 ? FormatThroughputColumn(state.NetworkBytesPerSecond)
                 : FormatNetworkColumn(0, state.NetworkConnectionCount),
             "StatusColumn" => state.IsExited ? "Closed" : "Running",
+            "PathColumn" => string.IsNullOrWhiteSpace(state.ExecutablePath) ? "-" : state.ExecutablePath,
             "CommandLineColumn" => string.IsNullOrWhiteSpace(state.CommandLine) ? "-" : state.CommandLine,
             _ => string.Empty
         };
@@ -1058,6 +1112,7 @@ public partial class Form1 : Form
         try
         {
             var entries = await Task.Run(() => StartupReader.ReadStartupEntries()
+                .Select(entry => entry with { State = StartupToggle.ReadState(entry) })
                 .OrderBy(entry => entry.Scope)
                 .ThenBy(entry => entry.Type)
                 .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
@@ -1066,11 +1121,12 @@ public partial class Form1 : Form
             startupGrid.Rows.Clear();
             foreach (var entry in entries)
             {
-                var rowIndex = startupGrid.Rows.Add(entry.Name, entry.Scope, entry.Type, entry.LastRunTime, entry.NextExecutionTime, entry.Location, entry.Command);
+                var rowIndex = startupGrid.Rows.Add(entry.Name, entry.State, entry.Scope, entry.Type, entry.LastRunTime, entry.NextExecutionTime, entry.Location, entry.Command);
                 startupGrid.Rows[rowIndex].Tag = entry;
             }
 
             SizeStaticGridColumns(startupGrid, "StartupCommand");
+            ClearGridSelection(startupGrid);
             UpdateStartupInspector();
 
             startupStatusLabel.Text = $"Startup items: {startupGrid.Rows.Count}";
@@ -1105,11 +1161,12 @@ public partial class Form1 : Form
             tasksGrid.Rows.Clear();
             foreach (var entry in entries)
             {
-                var rowIndex = tasksGrid.Rows.Add(entry.Name, entry.LastRunTime, entry.NextExecutionTime, entry.Command);
+                var rowIndex = tasksGrid.Rows.Add(entry.Name, entry.State, entry.LastRunTime, entry.NextExecutionTime, entry.Command);
                 tasksGrid.Rows[rowIndex].Tag = entry;
             }
 
             SizeStaticGridColumns(tasksGrid, "TaskCommand");
+            ClearGridSelection(tasksGrid);
             UpdateTasksInspector();
 
             tasksStatusLabel.Text = $"Scheduled startup tasks: {tasksGrid.Rows.Count}";
@@ -1311,6 +1368,7 @@ public partial class Form1 : Form
                 servicesGrid.Rows[rowIndex].Tag = entry;
             }
 
+            ClearGridSelection(servicesGrid);
             servicesStatusLabel.Text = $"Services: {servicesGrid.Rows.Count}";
         }
         catch (Exception ex)
@@ -1427,7 +1485,7 @@ public partial class Form1 : Form
                 row.Cells["ConnectionIp"].ToolTipText = details;
                 row.Cells["ConnectionTotal"].ToolTipText = record.Traced
                     ? $"Total since first seen{Environment.NewLine}Sent: {FormatTransferTotal(record.UploadedBytes)}{Environment.NewLine}Received: {FormatTransferTotal(record.DownloadedBytes)}"
-                    : "Needs administrator rights: File > Restart as Administrator";
+                    : "Needs administrator rights: use Run as administrator in the side bar";
                 if (!isActive)
                 {
                     row.DefaultCellStyle.ForeColor = Theme.Bad;
@@ -1441,6 +1499,11 @@ public partial class Form1 : Form
                 {
                     callsGrid.CurrentCell = row.Cells[0];
                 }
+            }
+
+            if (selectedKey is null)
+            {
+                ClearGridSelection(callsGrid);
             }
 
             if (callsGrid.Rows.Count > 0)
@@ -1556,7 +1619,7 @@ public partial class Form1 : Form
               + (provider.NetworkEventsLost > 0 ? $"  \u00B7  {provider.NetworkEventsLost:N0} trace events dropped" : string.Empty)
             : IsElevated
                 ? "network trace failed to start; showing connection counts"
-                : "upload/download needs administrator rights: File > Restart as Administrator";
+                : "upload/download needs administrator rights: use Run as administrator in the side bar";
         var openCount = connectionRecords.Values.Count(record => DateTime.Now - record.LastSeenLocal < ConnectionActiveWindow);
         callsStatusLabel.Text = $"Network: {openCount} open, {connectionRecords.Count - openCount} closed | {throughputNote}";
     }
@@ -1705,21 +1768,11 @@ public partial class Form1 : Form
     {
         var selectedHistoryId = GetSelectedProcessHistoryId();
         var firstDisplayedRowIndex = GetFirstDisplayedProcessHistoryRowIndex();
+        long? firstDisplayedHistoryId = TryGetProcessHistoryRow(firstDisplayedRowIndex, out var anchorRow) ? anchorRow.Entry.Id : null;
         var filter = processHistorySearchTextBox.Text.Trim();
         var filteredEntries = processHistoryEntries
             .Where(entry => MatchesProcessHistory(entry, filter))
             .ToList();
-
-        var visibleHistoryIds = filteredEntries.Select(entry => entry.Id).ToHashSet();
-        var childrenByParent = filteredEntries
-            .Where(entry => entry.ParentHistoryId.HasValue && visibleHistoryIds.Contains(entry.ParentHistoryId.Value))
-            .GroupBy(entry => entry.ParentHistoryId!.Value)
-            .ToDictionary(group => group.Key, group => group.ToList());
-        var latestActivityByHistoryId = new Dictionary<long, DateTime>();
-        foreach (var entry in filteredEntries)
-        {
-            GetLatestProcessHistoryActivity(entry, childrenByParent, latestActivityByHistoryId, []);
-        }
 
         var treeRows = TreeFlattener.Flatten(
             filteredEntries,
@@ -1728,16 +1781,18 @@ public partial class Form1 : Form
             collapsedProcessHistoryIds,
             (left, right) =>
             {
-                var latestComparison = latestActivityByHistoryId[right.Id].CompareTo(latestActivityByHistoryId[left.Id]);
-                if (latestComparison != 0)
+                if (historySortColumnName is not null)
                 {
-                    return latestComparison;
+                    var sorted = CompareHistoryEntries(left, right, historySortColumnName);
+                    if (sorted != 0)
+                    {
+                        return historySortOrder == SortOrder.Descending ? -sorted : sorted;
+                    }
                 }
 
-                var nameComparison = string.Compare(left.Name, right.Name, StringComparison.OrdinalIgnoreCase);
-                return nameComparison != 0
-                    ? nameComparison
-                    : right.Id.CompareTo(left.Id);
+                // Default: the order processes were first seen. New ones are appended at the bottom (or
+                // under their parent), so rows never jump around while you read them.
+                return left.Id.CompareTo(right.Id);
             });
 
         processHistoryRows.Clear();
@@ -1749,11 +1804,72 @@ public partial class Form1 : Form
         processHistoryGrid.RowCount = processHistoryRows.Count;
         processHistoryGrid.Invalidate();
         RestoreProcessHistorySelection(selectedHistoryId);
-        RestoreProcessHistoryScrollPosition(firstDisplayedRowIndex);
+        if (selectedHistoryId is null)
+        {
+            ClearGridSelection(processHistoryGrid);
+        }
 
+        // Keep the same entry at the top of the view, even when rows were added or removed above it.
+        var anchorIndex = firstDisplayedHistoryId is { } anchorId ? processHistoryRows.FindIndex(row => row.Entry.Id == anchorId) : -1;
+        RestoreProcessHistoryScrollPosition(anchorIndex >= 0 ? anchorIndex : firstDisplayedRowIndex);
+
+        FitColumnWidth(processHistoryGrid, "HistoryPath", processHistoryRows.Select(row => row.Entry.BinaryPath));
         FitColumnToContent(processHistoryGrid, "HistoryCommandLine", processHistoryRows.Select(row => row.Entry.CommandLine));
         processHistoryStatusLabel.Text = $"Process history: {filteredEntries.Count} shown, {processHistoryEntries.Count} total";
         UpdateHistoryInspector();
+    }
+
+    /// <summary>Column the user sorted Process history by; null keeps the default (order first seen, newest at the bottom).</summary>
+    private string? historySortColumnName;
+    private SortOrder historySortOrder = SortOrder.None;
+
+    /// <summary>Header clicks cycle ascending, descending, then back to the default order.</summary>
+    private void processHistoryGrid_ColumnHeaderMouseClick(object? sender, DataGridViewCellMouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left || e.ColumnIndex < 0 || e.ColumnIndex >= processHistoryGrid.Columns.Count)
+        {
+            return;
+        }
+
+        var clicked = processHistoryGrid.Columns[e.ColumnIndex].Name;
+        if (historySortColumnName != clicked)
+        {
+            historySortColumnName = clicked;
+            historySortOrder = SortOrder.Ascending;
+        }
+        else if (historySortOrder == SortOrder.Ascending)
+        {
+            historySortOrder = SortOrder.Descending;
+        }
+        else
+        {
+            historySortColumnName = null;
+            historySortOrder = SortOrder.None;
+        }
+
+        foreach (DataGridViewColumn column in processHistoryGrid.Columns)
+        {
+            column.HeaderCell.SortGlyphDirection = column.Name == historySortColumnName ? historySortOrder : SortOrder.None;
+        }
+
+        RenderProcessHistoryGrid();
+    }
+
+    internal static int CompareHistoryEntries(ProcessHistoryEntry left, ProcessHistoryEntry right, string columnName)
+    {
+        return columnName switch
+        {
+            "HistoryName" => string.Compare(left.Name, right.Name, StringComparison.OrdinalIgnoreCase),
+            "HistoryProcessName" => string.Compare(left.ProcessName, right.ProcessName, StringComparison.OrdinalIgnoreCase),
+            "HistoryPid" => left.ProcessId.CompareTo(right.ProcessId),
+            "HistoryStarted" => left.StartedAtLocal.CompareTo(right.StartedAtLocal),
+            // Still-running processes have no close time; they sort after every closed one.
+            "HistoryClosed" => (left.ClosedAtLocal ?? DateTime.MaxValue).CompareTo(right.ClosedAtLocal ?? DateTime.MaxValue),
+            "HistoryStatus" => string.Compare(left.Status, right.Status, StringComparison.OrdinalIgnoreCase),
+            "HistoryPath" => string.Compare(left.BinaryPath, right.BinaryPath, StringComparison.OrdinalIgnoreCase),
+            "HistoryCommandLine" => string.Compare(left.CommandLine, right.CommandLine, StringComparison.OrdinalIgnoreCase),
+            _ => 0
+        };
     }
 
     private void processHistoryGrid_CellValueNeeded(object? sender, DataGridViewCellValueEventArgs e)
@@ -1818,40 +1934,6 @@ public partial class Form1 : Form
         }
     }
 
-    private static DateTime GetLatestProcessHistoryActivity(
-        ProcessHistoryEntry entry,
-        IReadOnlyDictionary<long, List<ProcessHistoryEntry>> childrenByParent,
-        IDictionary<long, DateTime> cache,
-        HashSet<long> ancestry)
-    {
-        if (cache.TryGetValue(entry.Id, out var cached))
-        {
-            return cached;
-        }
-
-        if (!ancestry.Add(entry.Id))
-        {
-            return entry.ClosedAtLocal ?? entry.StartedAtLocal;
-        }
-
-        var latest = entry.ClosedAtLocal ?? entry.StartedAtLocal;
-        if (childrenByParent.TryGetValue(entry.Id, out var children))
-        {
-            foreach (var child in children)
-            {
-                var childLatest = GetLatestProcessHistoryActivity(child, childrenByParent, cache, ancestry);
-                if (childLatest > latest)
-                {
-                    latest = childLatest;
-                }
-            }
-        }
-
-        ancestry.Remove(entry.Id);
-        cache[entry.Id] = latest;
-        return latest;
-    }
-
     private void LogCall(string area, string action, string details)
     {
         Debug.WriteLine($"{DateTime.Now:HH:mm:ss} [{area}] {action}: {details}");
@@ -1876,6 +1958,20 @@ public partial class Form1 : Form
         {
             return 0;
         }
+    }
+
+    /// <summary>Leaves a grid with no current row, so the details panel stays empty until the user picks one.</summary>
+    private static void ClearGridSelection(DataGridView grid)
+    {
+        try
+        {
+            grid.CurrentCell = null;
+        }
+        catch (InvalidOperationException)
+        {
+        }
+
+        grid.ClearSelection();
     }
 
     private void RestoreProcessHistorySelection(long? selectedHistoryId)
@@ -1945,7 +2041,8 @@ public partial class Form1 : Form
             return;
         }
 
-        if (!TryGetProcessHistoryRow(e.RowIndex, out var rowEntry) || !rowEntry.HasChildren)
+        if (!TryGetProcessHistoryRow(e.RowIndex, out var rowEntry) || !rowEntry.HasChildren
+            || !ModernGrid.IsChevronHit(processHistoryGrid, rowEntry.Depth, e.X))
         {
             return;
         }
@@ -1983,6 +2080,7 @@ public partial class Form1 : Form
         StyleTabButton(tasksTabButton, mainTabControl.SelectedTab == tasksTabPage);
         StyleTabButton(servicesTabButton, mainTabControl.SelectedTab == servicesTabPage);
         StyleTabButton(conTabButton, mainTabControl.SelectedTab == conTabPage);
+        UpdateShellSelection();
     }
 
     private void QueueDnsLookup(string remoteAddress)
@@ -2091,13 +2189,14 @@ public partial class Form1 : Form
             "NameColumn" => CompareText(left.Name, right.Name),
             "ProcessNameColumn" => CompareText(left.ProcessName, right.ProcessName),
             "PidColumn" => left.ProcessId.CompareTo(right.ProcessId),
-            "CpuColumn" => left.CpuPercent.CompareTo(right.CpuPercent),
+            "CpuColumn" => Math.Round(left.CpuPercent).CompareTo(Math.Round(right.CpuPercent)),
             "MemoryColumn" => left.WorkingSetBytes.CompareTo(right.WorkingSetBytes),
-            "GpuColumn" => left.GpuPercent.CompareTo(right.GpuPercent),
-            "DiskColumn" => left.DiskBytesPerSecond.CompareTo(right.DiskBytesPerSecond),
+            "GpuColumn" => Math.Round(left.GpuPercent).CompareTo(Math.Round(right.GpuPercent)),
+            "DiskColumn" => RateBucket(left.DiskBytesPerSecond).CompareTo(RateBucket(right.DiskBytesPerSecond)),
             "NetworkColumn" => CompareNetwork(left, right),
             "StatusColumn" => CompareStatus(left, right),
             "CommandLineColumn" => CompareText(left.CommandLine, right.CommandLine),
+            "PathColumn" => CompareText(left.ExecutablePath, right.ExecutablePath),
             _ => 0
         };
 
@@ -2126,9 +2225,18 @@ public partial class Form1 : Form
         return string.Compare(left ?? string.Empty, right ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Live rates move a little every second. Sorting on exact values reshuffled rows constantly, so
+    /// rates are compared in steps of about 40%; rows within a step keep a steady name/PID order.
+    /// </summary>
+    internal static int RateBucket(double bytesPerSecond)
+    {
+        return bytesPerSecond <= 0 ? 0 : 1 + (int)Math.Floor(Math.Log2(bytesPerSecond + 1) * 2);
+    }
+
     private static int CompareNetwork(ProcessNodeState left, ProcessNodeState right)
     {
-        var throughputComparison = left.NetworkBytesPerSecond.CompareTo(right.NetworkBytesPerSecond);
+        var throughputComparison = RateBucket(left.NetworkBytesPerSecond).CompareTo(RateBucket(right.NetworkBytesPerSecond));
         return throughputComparison != 0
             ? throughputComparison
             : left.NetworkConnectionCount.CompareTo(right.NetworkConnectionCount);
@@ -2947,7 +3055,7 @@ internal readonly record struct ProcessNetworkRate(
     ulong UploadedBytes = 0,
     ulong DownloadedBytes = 0);
 
-internal sealed record StartupEntry(string Name, string Scope, string Type, string Location, string Command, string LastRunTime, string NextExecutionTime);
+internal sealed record StartupEntry(string Name, string Scope, string Type, string Location, string Command, string LastRunTime, string NextExecutionTime, string State = StartupToggle.Enabled);
 
 internal static class StartupReader
 {
@@ -3164,7 +3272,8 @@ internal static class StartupReader
                 @"Task Scheduler Library",
                 command,
                 NormalizeTaskTime(GetCsvValue(row, headerMap, "Last Run Time")),
-                NormalizeTaskTime(GetCsvValue(row, headerMap, "Next Run Time")));
+                NormalizeTaskTime(GetCsvValue(row, headerMap, "Next Run Time")),
+                GetCsvValue(row, headerMap, "Scheduled Task State") is { Length: > 0 } state ? state : StartupToggle.Enabled);
         }
     }
 

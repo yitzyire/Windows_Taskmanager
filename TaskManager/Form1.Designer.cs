@@ -328,6 +328,7 @@ partial class Form1
         processGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "DiskColumn", HeaderText = "Disk", Width = 70, SortMode = DataGridViewColumnSortMode.Programmatic });
         processGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "NetworkColumn", HeaderText = "Network", Width = 80, SortMode = DataGridViewColumnSortMode.Programmatic });
         processGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "StatusColumn", HeaderText = "Status", Width = 100, SortMode = DataGridViewColumnSortMode.Programmatic });
+        processGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "PathColumn", HeaderText = "Path", Width = 300, SortMode = DataGridViewColumnSortMode.Programmatic });
         processGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "CommandLineColumn", HeaderText = "Command line", Width = 360, MinimumWidth = 360, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 100F, SortMode = DataGridViewColumnSortMode.Programmatic });
         processToolbarPanel.Controls.Add(processSearchTextBox);
         processToolbarPanel.Controls.Add(processSearchLabel);
@@ -346,7 +347,7 @@ partial class Form1
         processHistoryGrid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
         processHistoryGrid.ColumnHeadersHeight = 48;
         processHistoryGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-        processHistoryGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "HistoryName", HeaderText = "Name", Width = 210 });
+        processHistoryGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "HistoryName", HeaderText = "Name", Width = 420 });
         processHistoryGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "HistoryProcessName", HeaderText = "Process name", Width = 140 });
         processHistoryGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "HistoryPid", HeaderText = "PID", Width = 72 });
         processHistoryGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "HistoryStarted", HeaderText = "Started", Width = 150 });
@@ -447,6 +448,7 @@ partial class Form1
         startupGrid.BackgroundColor = Color.FromArgb(25, 25, 25);
         startupGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         startupGrid.Columns.Add("StartupName", "Name");
+        startupGrid.Columns.Add("StartupStatus", "Status");
         startupGrid.Columns.Add("StartupScope", "Scope");
         startupGrid.Columns.Add("StartupType", "Type");
         startupGrid.Columns.Add("StartupLastRun", "Last run");
@@ -498,6 +500,7 @@ partial class Form1
         tasksGrid.BackgroundColor = Color.FromArgb(25, 25, 25);
         tasksGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         tasksGrid.Columns.Add("TaskName", "Name");
+        tasksGrid.Columns.Add("TaskStatus", "Status");
         tasksGrid.Columns.Add("TaskLastRun", "Last run");
         tasksGrid.Columns.Add("TaskNextRun", "Next run");
         tasksGrid.Columns.Add("TaskCommand", "Command");
